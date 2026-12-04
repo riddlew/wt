@@ -20,14 +20,18 @@ wt() {
     *) command wt "$@" ;;
   esac
 }
-# Complete checked-out branch names and worktree directory names.
+# Complete permanent names, checked-out branches and directory names.
 _wt_worktree_candidates() {
-  local line path
+  local line path dir name
   while IFS= read -r line || [[ -n "$line" ]]; do
     case "$line" in
       'worktree '*)
         path=${line#worktree }
-        printf '%s\n' "${path##*/}" ;;
+        printf '%s\n' "${path##*/}"
+        if [[ -d "$path" ]] && dir=$(command git -C "$path" rev-parse --absolute-git-dir 2>/dev/null); then
+          name=$(command git config --file "$dir/wt-name" --get wt.name 2>/dev/null || :)
+          [[ -z "$name" ]] || printf '%s\n' "$name"
+        fi ;;
       'branch refs/heads/'*)
         printf '%s\n' "${line#branch refs/heads/}" ;;
     esac
@@ -36,13 +40,18 @@ _wt_worktree_candidates() {
 _wt_complete() {
   local cmd="${COMP_WORDS[1]-}" cur="${COMP_WORDS[COMP_CWORD]-}" opts
   if (( COMP_CWORD == 1 )); then
-    opts='config clone create co cd sw switch ls status rm remove pr mr copy migrate cleanup prune rename info version help'
+    opts='config clone create co cd sw switch ls status rm remove pr mr copy migrate cleanup prune rename name info version help'
   else
+    case "$cmd" in
+      clone|create|co|checkout|pr|mr|copy)
+        if [[ "${COMP_WORDS[COMP_CWORD-1]-}" == --name ]]; then COMPREPLY=(); return 0; fi
+        if [[ "$cur" == --n* ]]; then COMPREPLY=( $(compgen -W '--name' -- "$cur") ); return 0; fi ;;
+    esac
     case "$cmd" in
       co|checkout) opts="$(git for-each-ref --format='%(refname:short)' refs/heads refs/remotes 2>/dev/null)" ;;
       create)
         if (( COMP_CWORD == 2 )); then
-          opts="--detach $(git for-each-ref --format='%(refname:short)' refs/heads refs/remotes 2>/dev/null)"
+          opts="--detach --name $(git for-each-ref --format='%(refname:short)' refs/heads refs/remotes 2>/dev/null)"
         elif [[ "${COMP_WORDS[2]-}" == --detach ]]; then
           if (( COMP_CWORD == 4 )); then
             opts="HEAD $(git for-each-ref --format='%(refname:short)' refs/heads refs/remotes refs/tags 2>/dev/null)"
@@ -51,9 +60,10 @@ _wt_complete() {
           opts="$(git for-each-ref --format='%(refname:short)' refs/heads refs/remotes 2>/dev/null)"
         fi ;;
 
-      rm|remove|cd|sw|switch|copy|rename)
+      rm|remove|cd|sw|switch|copy|rename|name)
         COMPREPLY=()
-        (( COMP_CWORD == 2 )) || return 0
+        if [[ "$cmd" == name ]]; then (( COMP_CWORD == 3 )) || return 0
+        elif [[ "$cmd" != copy ]]; then (( COMP_CWORD == 2 )) || return 0; fi
         local candidate
         while IFS= read -r candidate; do
           [[ "$candidate" == "$cur"* ]] && COMPREPLY+=("$candidate")

@@ -152,4 +152,36 @@ rm "$detached_path/.env"
 "$ROOT/wt" rm "$same_path"
 [[ ! -e "$detached_path" && ! -e "$tag_path" && ! -e "$sha_path" && ! -e "$same_path" ]]
 [[ "$(git for-each-ref --format='%(refname) %(objectname)' refs/heads)" == "$before_refs" ]]
+# Permanent names survive switching branches and detaching HEAD.
+named=$("$ROOT/wt" --no-copy create --name workspace1 named-first)
+[[ "$named" == "$TEMP/workspace1" ]]
+git -C "$named" switch -q -c named-second
+[[ "$("$ROOT/wt" cd workspace1)" == "$named" ]]
+[[ "$("$ROOT/wt" cd named-second)" == "$named" ]]
+listing=$("$ROOT/wt" ls)
+[[ "$listing" == *workspace1*named-second*"$named"* ]]
+git -C "$named" switch -q --detach
+listing=$("$ROOT/wt" ls)
+[[ "$listing" == *workspace1*'(detached)'*"$named"* ]]
+git -C "$named" switch -q named-second
+[[ "$("$ROOT/wt" rename workspace1 named-third)" == "$named" ]]
+[[ "$("$ROOT/wt" cd workspace1)" == "$named" ]]
+"$ROOT/wt" copy --name permanent-review workspace1
+[[ "$("$ROOT/wt" cd permanent-review)" == "$named" ]]
+"$ROOT/wt" name workspace1 permanent-review
+if "$ROOT/wt" create --name workspace1 duplicate-name >/dev/null 2>&1; then exit 1; fi
+! git show-ref --verify --quiet refs/heads/duplicate-name
+review=$("$ROOT/wt" --no-copy create --detach --name review HEAD)
+[[ "$("$ROOT/wt" cd review)" == "$review" ]]
+! git -C "$review" symbolic-ref --quiet HEAD
+git config --local wt.strategy sibling-repo
+"$ROOT/wt" migrate > /dev/null
+[[ "$("$ROOT/wt" cd workspace1)" == "$TEMP/repo-workspace1" ]]
+[[ "$("$ROOT/wt" cd review)" == "$TEMP/repo-review" ]]
+"$ROOT/wt" rm review
+"$ROOT/wt" rm workspace1
+[[ ! -e "$TEMP/repo-workspace1" && ! -e "$TEMP/repo-review" ]]
+git show-ref --verify --quiet refs/heads/named-third
+clone=$("$ROOT/wt" clone --name primary "$TEMP/repo" "$TEMP/named-clone")
+[[ "$(cd "$clone"; "$ROOT/wt" cd primary)" == "$clone" ]]
 echo 'tests passed'

@@ -20,14 +20,18 @@ wt() {
     *) command wt "$@" ;;
   esac
 }
-# Complete checked-out branch names and worktree directory names.
+# Complete permanent names, checked-out branches and directory names.
 _wt_worktree_candidates() {
-  local line path
+  local line path dir name
   while IFS= read -r line || [[ -n "$line" ]]; do
     case "$line" in
       'worktree '*)
         path=${line#worktree }
-        print -r -- "${path##*/}" ;;
+        print -r -- "${path##*/}"
+        if [[ -d "$path" ]] && dir=$(command git -C "$path" rev-parse --absolute-git-dir 2>/dev/null); then
+          name=$(command git config --file "$dir/wt-name" --get wt.name 2>/dev/null || :)
+          [[ -z "$name" ]] || printf '%s\n' "$name"
+        fi ;;
       'branch refs/heads/'*)
         print -r -- "${line#branch refs/heads/}" ;;
     esac
@@ -35,10 +39,15 @@ _wt_worktree_candidates() {
 }
 _wt() {
   local -a commands branches worktrees
-  commands=(config clone create co cd sw switch ls status rm remove pr mr copy migrate cleanup prune rename info version help)
+  commands=(config clone create co cd sw switch ls status rm remove pr mr copy migrate cleanup prune rename name info version help)
   if (( CURRENT == 2 )); then
     compadd -- "${commands[@]}"
   else
+    case "${words[2]}" in
+      clone|create|co|checkout|pr|mr|copy)
+        [[ "${words[CURRENT-1]}" == --name ]] && return 0
+        if [[ "${words[CURRENT]}" == --n* ]]; then compadd -- --name; return; fi ;;
+    esac
     case "${words[2]}" in
       co|checkout)
         branches=("${(@f)$(command git for-each-ref --format='%(refname:short)' refs/heads refs/remotes 2>/dev/null)}")
@@ -46,7 +55,7 @@ _wt() {
       create)
         if (( CURRENT == 3 )); then
           branches=("${(@f)$(command git for-each-ref --format='%(refname:short)' refs/heads refs/remotes 2>/dev/null)}")
-          compadd -- --detach "${branches[@]}"
+          compadd -- --detach --name "${branches[@]}"
         elif [[ "${words[3]}" == --detach ]]; then
           if (( CURRENT == 5 )); then
             branches=("${(@f)$(command git for-each-ref --format='%(refname:short)' refs/heads refs/remotes refs/tags 2>/dev/null)}")
@@ -56,8 +65,9 @@ _wt() {
           branches=("${(@f)$(command git for-each-ref --format='%(refname:short)' refs/heads refs/remotes 2>/dev/null)}")
           compadd -- "${branches[@]}"
         fi ;;
-      rm|remove|cd|sw|switch|copy|rename)
+      rm|remove|cd|sw|switch|copy|rename|name)
         [[ "${words[2]}" == rename && "$CURRENT" -ne 3 ]] && return 0
+        [[ "${words[2]}" == name && "$CURRENT" -ne 4 ]] && return 0
         local -a matches
         matches=("${(@f)$(_wt_worktree_candidates)}")
         typeset -U matches
