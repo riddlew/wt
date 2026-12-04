@@ -40,9 +40,22 @@ _wt() {
     compadd -- "${commands[@]}"
   else
     case "${words[2]}" in
-      co|checkout|create)
+      co|checkout)
         branches=("${(@f)$(command git for-each-ref --format='%(refname:short)' refs/heads refs/remotes 2>/dev/null)}")
         compadd -- "${branches[@]}" ;;
+      create)
+        if (( CURRENT == 3 )); then
+          branches=("${(@f)$(command git for-each-ref --format='%(refname:short)' refs/heads refs/remotes 2>/dev/null)}")
+          compadd -- --detach "${branches[@]}"
+        elif [[ "${words[3]}" == --detach ]]; then
+          if (( CURRENT == 5 )); then
+            branches=("${(@f)$(command git for-each-ref --format='%(refname:short)' refs/heads refs/remotes refs/tags 2>/dev/null)}")
+            compadd -- HEAD "${branches[@]}"
+          fi
+        else
+          branches=("${(@f)$(command git for-each-ref --format='%(refname:short)' refs/heads refs/remotes 2>/dev/null)}")
+          compadd -- "${branches[@]}"
+        fi ;;
       rm|remove|cd|sw|switch|copy|rename)
         [[ "${words[2]}" == rename && "$CURRENT" -ne 3 ]] && return 0
         local -a matches

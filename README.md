@@ -104,6 +104,7 @@ wt config [--global|--local]  Interactive wizard; Enter/spaces selects displayed
 wt config show|get|set|unset Inspect or modify wt.* Git config keys
 wt clone OWNER/REPO [DEST] Clone under configured repo root
 wt create NAME [BASE]     Create new branch/worktree
+wt create --detach NAME [BASE]  Create a detached worktree (defaults to HEAD)
 wt co [BRANCH]            Check out an existing branch into a worktree
 wt cd [BRANCH|NAME|PATH]  Switch to an existing worktree (never creates)
 wt sw                     Alias for wt cd
@@ -120,7 +121,22 @@ wt prune                  Git maintenance
 wt info                   Show effective path settings
 ```
 
-`wt cd`, `wt sw`, `wt switch`, `wt copy`, and `wt rm` (also `wt remove`) accept a checked-out branch (`fix/do-thing`), worktree folder (`fix-do-thing`), or absolute path. Their Bash/Zsh tab completion suggests both branch and folder names for registered worktrees. For example, `wt cd fix<Tab>` can suggest `fix/do-thing` and `fix-do-thing`. Ambiguous names are rejected; use the full path. `wt co`/`wt checkout` continue to complete Git branch names, including branches without a worktree. Source the shell integration and restart your shell to enable updated completion.
+`wt cd`, `wt sw`, `wt switch`, `wt copy`, and `wt rm` (also `wt remove`) accept a checked-out branch (`fix/do-thing`), worktree folder (`fix-do-thing`), or absolute path. Their Bash/Zsh tab completion suggests both branch and folder names for registered worktrees (folder names for detached worktrees). For example, `wt cd fix<Tab>` can suggest `fix/do-thing` and `fix-do-thing`. Ambiguous names are rejected; use the full path. `wt co`/`wt checkout` continue to complete Git branch names, including branches without a worktree. Source the shell integration and restart your shell to enable updated completion.
+
+### Creating a detached worktree
+
+Use a detached worktree to inspect or test a commit without creating or checking out a branch:
+
+```bash
+wt create --detach scratch            # Current worktree's HEAD
+wt create --detach release-test v1.0  # Tag, branch, or commit SHA
+wt cd scratch
+wt rm scratch
+```
+
+The name is a layout name, not a Git branch. It follows the configured strategy, separator, and `{.branch}` template variable, using branch-style names. The destination must not already exist. With shell integration, creation automatically changes to the new directory. Configured file copying/linking and the global `--no-copy` option work as usual.
+
+Omitting BASE uses the current checkout's HEAD (unlike ordinary `wt create`, which defaults to the repository's default branch). Detached worktrees appear as `(detached)` in `wt ls` and `wt status`; select them by directory name or absolute path. They can be copied to and removed normally, but `wt rename` rejects them and `wt migrate` and `wt cleanup --stale` skip them. To retain commits made while detached, create a branch or tag before removing the worktree.
 
 ### Renaming an existing worktree
 

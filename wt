@@ -175,18 +175,21 @@ validate_destination() {
 
 # A newly created worktree is rolled back if any step (including file copying)
 # fails or the command is interrupted. Existing branches are always preserved.
-TX_ACTIVE=0; TX_PATH=''; TX_BRANCH=''; TX_NEW_BRANCH=0; TX_INITIAL_HEAD=''; TX_ADDED=0
+TX_ACTIVE=0; TX_PATH=''; TX_BRANCH=''; TX_NEW_BRANCH=0; TX_INITIAL_HEAD=''; TX_ADDED=0; TX_DETACHED=0
 MIG_ACTIVE=0; MIG_FROM=(); MIG_TO=()
 REN_ACTIVE=0; REN_FROM=''; REN_TO=''; REN_OLD=''; REN_NEW=''; REN_HEAD=''; REN_MOVED=0
 rollback_worktree() {
-  local status=$1 line path branch registered=0 current_head
+  local status=$1 line path='' branch registered=0 current_head head=''
   [[ "$TX_ACTIVE" == 1 && "$status" -ne 0 ]] || return 0
   TX_ACTIVE=0
   while IFS= read -r line; do
     case "$line" in
-      'worktree '*) path=${line#worktree }; branch='' ;;
+      'worktree '*) path=${line#worktree }; head='' ;;
+      'HEAD '*) head=${line#HEAD } ;;
       'branch refs/heads/'*) branch=${line#branch refs/heads/}
-        [[ "$path" == "$TX_PATH" && "$branch" == "$TX_BRANCH" ]] && registered=1 ;;
+        [[ "$TX_DETACHED" == 0 && "$path" == "$TX_PATH" && "$branch" == "$TX_BRANCH" ]] && registered=1 ;;
+      detached)
+        [[ "$TX_DETACHED" == 1 && "$path" == "$TX_PATH" && "$head" == "$TX_INITIAL_HEAD" ]] && registered=1 ;;
     esac
   done < <(git worktree list --porcelain 2>/dev/null || :)
   if [[ "$registered" == 1 && ! -L "$TX_PATH" && "$(canonical_path "$TX_PATH")" == "$TX_PATH" ]]; then
@@ -343,7 +346,10 @@ select_branch() {
 select_worktree() {
   load_worktrees
   local opts=() i
-  for ((i=0;i<${#WT_PATHS[@]};i++)); do opts+=("${WT_BRANCHES[$i]}"); done
+  for ((i=0;i<${#WT_PATHS[@]};i++)); do
+    if [[ "${WT_BRANCHES[$i]}" == '(detached)' ]]; then opts+=("${WT_PATHS[$i]}")
+    else opts+=("${WT_BRANCHES[$i]}"); fi
+  done
   choose worktree "${opts[@]}"
 }
 print_location() {
@@ -421,13 +427,20 @@ copy_files() {
   warn "populated $copied file(s) in $target"
 }
 create_worktree() {
-  local branch=$1 base=${2-} path exists
-  [[ -n "$branch" ]] || fail 'branch name required'
-  if exists=$(find_worktree "$branch"); then print_location "$exists"; return 0; fi
-  git check-ref-format --branch "$branch" >/dev/null || fail "invalid branch: $branch"
+  local branch=$1 base=${2-} detached=${3:-0} path exists
+  [[ -n "$branch" ]] || fail 'worktree name required'
+  if [[ "$detached" == 1 ]]; then
+    # Validate the layout name without interpreting it as a branch to check out.
+    [[ "$branch" != -* ]] && git check-ref-format "refs/heads/$branch" >/dev/null || fail "invalid worktree name: $branch"
+  else
+    if exists=$(find_worktree "$branch"); then print_location "$exists"; return 0; fi
+    git check-ref-format --branch "$branch" >/dev/null || fail "invalid branch: $branch"
+  fi
   path=$(validate_destination "$(worktree_path "$branch")" worktree)
-  TX_PATH=$path; TX_BRANCH=$branch; TX_NEW_BRANCH=0; TX_INITIAL_HEAD=''; TX_ADDED=0
-  if [[ -n "$base" ]]; then
+  TX_PATH=$path; TX_BRANCH=$branch; TX_NEW_BRANCH=0; TX_INITIAL_HEAD=''; TX_ADDED=0; TX_DETACHED=$detached
+  if [[ "$detached" == 1 ]]; then
+    TX_INITIAL_HEAD=$(git rev-parse --verify --end-of-options "${base:-HEAD}^{commit}") || fail "invalid base: ${base:-HEAD}"
+  elif [[ -n "$base" ]]; then
     [[ ! -e "$path" && ! -L "$path" ]] || fail "destination exists: $path"
     TX_NEW_BRANCH=1
     TX_INITIAL_HEAD=$(git rev-parse --verify "$base^{commit}") || fail "invalid base: $base"
@@ -443,7 +456,9 @@ create_worktree() {
   # Resolve again after creating parent directories, before Git writes anything.
   [[ "$(validate_destination "$path" worktree)" == "$path" ]] || fail 'destination changed while preparing worktree'
   TX_ACTIVE=1
-  if [[ -n "$base" ]]; then
+  if [[ "$detached" == 1 ]]; then
+    git worktree add --detach "$path" "$TX_INITIAL_HEAD" >&2
+  elif [[ -n "$base" ]]; then
     git worktree add -b "$branch" "$path" "$base" >&2
   elif [[ "$TX_NEW_BRANCH" == 0 ]]; then
     git worktree add "$path" "$branch" >&2
@@ -456,8 +471,14 @@ create_worktree() {
   print_location "$path"
 }
 cmd_create() {
+  if [[ "${1-}" == --detach ]]; then
+    shift
+    [[ $# -ge 1 && $# -le 2 && -n "$1" ]] || fail 'usage: wt create --detach NAME [BASE]'
+    create_worktree "$1" "${2:-HEAD}" 1
+    return
+  fi
   local branch=${1-} base=${2-}
-  [[ -n "$branch" ]] || fail 'usage: wt create BRANCH [BASE]'
+  [[ $# -le 2 && -n "$branch" ]] || fail 'usage: wt create BRANCH [BASE]'
   if git show-ref --verify --quiet "refs/heads/$branch"; then fail "branch '$branch' exists; use wt co"; fi
   [[ -n "$base" ]] || base=$(default_branch)
   create_worktree "$branch" "$base"
@@ -486,7 +507,7 @@ cmd_list() {
   done
 }
 cmd_rm() {
-  local branch=${1-} path primary
+  local branch=${1-} path primary attached
   if [[ -z "$branch" ]]; then
     branch=$(select_worktree)
     path=$(find_worktree "$branch") || fail "no worktree for $branch"
@@ -495,8 +516,10 @@ cmd_rm() {
   fi
   primary=$(main_dir)
   [[ "$path" != "$primary" ]] || fail 'cannot remove the primary worktree'
+  attached=$(git -C "$path" symbolic-ref --quiet HEAD 2>/dev/null || :)
   git worktree remove "$path"
-  warn "removed $path (branch retained)"
+  if [[ -n "$attached" ]]; then warn "removed $path (branch retained)"
+  else warn "removed $path (detached worktree)"; fi
 }
 cmd_rename() {
   local old='' new='' path branch primary target current_head
@@ -681,6 +704,8 @@ wt - Git worktree helper (Bash, with Bash/Zsh shell integration)
             get KEY [VALUE]
   wt clone REPO [DEST]          Clone into configured directory
   wt create BRANCH [BASE]      Create a branch and worktree
+  wt create --detach NAME [BASE]
+                               Create a detached worktree (BASE defaults to HEAD)
   wt co [BRANCH]               Check out existing branch into a worktree
   wt cd [BRANCH|NAME|PATH]     Find existing worktree (shell wrapper also cd's)
   wt ls                         List worktrees
@@ -702,6 +727,7 @@ Maintenance:
     or their configured upstream branch is gone. It does NOT measure your
     last editing time, and does NOT remove worktrees, branches, or Git records.
     --stale-days=N changes the age threshold (e.g. --stale-days=7).
+    Detached worktrees are skipped by cleanup and migrate.
     Review the results, then use 'wt rm BRANCH|NAME|PATH' to remove one.
 
   wt prune

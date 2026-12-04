@@ -65,6 +65,26 @@ _wt_complete
 [[ " ${COMPREPLY[*]} " == *' fix/not-checked-out '* ]]
 [[ " ${COMPREPLY[*]} " != *' fix-special-folder '* ]]
 
+# Detached creation completes the flag and optional base, not the new name.
+git tag snapshot-test
+COMP_WORDS=(wt create --d)
+COMP_CWORD=2
+_wt_complete
+[[ "${COMPREPLY[*]}" == --detach ]]
+COMP_WORDS=(wt create --detach fix)
+COMP_CWORD=3
+_wt_complete
+[[ ${#COMPREPLY[@]} -eq 0 ]]
+COMP_WORDS=(wt create --detach scratch snapshot)
+COMP_CWORD=4
+_wt_complete
+[[ "${COMPREPLY[*]}" == snapshot-test ]]
+"$ROOT/wt" create --detach detached-test >/dev/null
+COMP_WORDS=(wt cd detached)
+COMP_CWORD=2
+_wt_complete
+[[ "${COMPREPLY[*]}" == detached-test ]]
+
 # The second rename argument is a new branch name, not an existing-worktree lookup.
 COMP_WORDS=(wt rename fix/do-thing new)
 COMP_CWORD=3

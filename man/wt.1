@@ -88,6 +88,21 @@ or
 .BR master ,
 and finally the current branch.
 .TP
+.BI "wt create \-\-detach " "name " [ base ]
+Create a detached worktree without creating or checking out a branch.
+The name follows the configured layout strategy, separator, and
+.B "{.branch}"
+template variable, using branch-style names. The destination must not
+already exist. The optional base can be a branch, tag, or commit SHA;
+when omitted, it defaults to the current worktree's
+.B HEAD
+rather than the repository's default branch. Configured copying and
+linking, the global
+.B \-\-no\-copy
+option, and automatic shell navigation work as with ordinary creation.
+Use the directory name or absolute path to select detached worktrees.
+Create a branch or tag to retain any detached commits before removal.
+.TP
 .BI "wt co " [ branch ]
 Check out an existing local or
 .B origin
@@ -110,7 +125,7 @@ and
 are aliases.
 .TP
 .B wt ls
-List worktrees, their branches, and paths, marking the current worktree.
+List worktrees, their branches (or (detached)), and paths, marking the current worktree.
 .B wt list
 is an alias.
 .TP
@@ -149,7 +164,7 @@ for
 .IR old .
 .TP
 .BI "wt rm " [ branch | name | path ]
-Remove a non-primary worktree while retaining its Git branch. The argument
+Remove a non-primary worktree while retaining its Git branch, if any. The argument
 can be an exact branch name, the final worktree directory name, or its
 absolute path. For example, both
 .B "wt rm fix/do-thing"
@@ -187,13 +202,14 @@ completion suggests the registered worktree branches and folder names.
 Existing destination files are not overwritten, and tracked files are not copied.
 .TP
 .BI "wt migrate " [ \-\-dry\-run ]
-Move non-primary worktrees to the directories dictated by the active
-strategy and pattern. With
+Move non-primary, branch-based worktrees to the directories dictated by the active
+strategy and pattern. Detached worktrees are skipped. With
 .BR \-\-dry\-run ,
 print the planned moves without modifying the filesystem.
 .TP
 .BI "wt cleanup \-\-stale " [ \-\-stale\-days=N ]
 Report potentially unused linked worktrees, but do not remove anything.
+Detached worktrees are skipped.
 A worktree is reported when its latest commit is older than
 .I N
 days (default 30), or when its configured upstream branch is marked
@@ -410,6 +426,8 @@ or view the file directly using
 .RS
 wt config
 wt create feature-login
+wt create --detach scratch
+wt create --detach release-test v1.0
 wt co feature-login
 wt cd main
 wt rm feature-login

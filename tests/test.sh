@@ -109,4 +109,47 @@ rm "$copy_path/.env"
 rm "$copy_path/.env"
 "$ROOT/wt" copy "$copy_path"
 [[ "$(cat "$copy_path/.env")" == 'TOKEN=x' ]]
+# Detached creation defaults to the calling worktree's HEAD, not main.
+git -C "$copy_path" commit --allow-empty -qm feature-only
+feature_head=$(git -C "$copy_path" rev-parse HEAD)
+main_head=$(git rev-parse HEAD)
+[[ "$feature_head" != "$main_head" ]]
+before_refs=$(git for-each-ref --format='%(refname) %(objectname)' refs/heads)
+detached_path=$(cd "$copy_path"; "$ROOT/wt" create --detach inspect)
+[[ "$detached_path" == "$TEMP/inspect" && -d "$detached_path" ]]
+[[ "$(git -C "$detached_path" rev-parse HEAD)" == "$feature_head" ]]
+! git -C "$detached_path" symbolic-ref --quiet HEAD
+[[ "$(cat "$detached_path/.env")" == 'TOKEN=x' ]]
+[[ "$("$ROOT/wt" cd inspect)" == "$detached_path" ]]
+git tag snapshot-test "$main_head"
+tag_path=$("$ROOT/wt" --no-copy create --detach inspect-tag snapshot-test)
+[[ "$(git -C "$tag_path" rev-parse HEAD)" == "$main_head" && ! -e "$tag_path/.env" ]]
+! git -C "$tag_path" symbolic-ref --quiet HEAD
+sha_path=$("$ROOT/wt" --no-copy create --detach inspect-sha "$feature_head")
+[[ "$(git -C "$sha_path" rev-parse HEAD)" == "$feature_head" ]]
+! git -C "$sha_path" symbolic-ref --quiet HEAD
+# A name matching a branch is still just a name, provided its path is free.
+same_path=$("$ROOT/wt" --no-copy create --detach main main)
+[[ "$(git -C "$same_path" rev-parse HEAD)" == "$main_head" ]]
+! git -C "$same_path" symbolic-ref --quiet HEAD
+[[ "$(git for-each-ref --format='%(refname) %(objectname)' refs/heads)" == "$before_refs" ]]
+listing=$("$ROOT/wt" ls)
+[[ "$listing" == *'(detached)'*"$detached_path"* ]]
+listing=$("$ROOT/wt" status)
+[[ "$listing" == *'(detached)'*"$detached_path"* ]]
+for invalid in '' --bad ../escape; do
+  if "$ROOT/wt" create --detach "$invalid" >/dev/null 2>&1; then exit 1; fi
+done
+if "$ROOT/wt" create --detach >/dev/null 2>&1; then exit 1; fi
+if "$ROOT/wt" create --detach inspect-tag >/dev/null 2>&1; then exit 1; fi
+if "$ROOT/wt" create --detach invalid-base no-such-ref >/dev/null 2>&1; then exit 1; fi
+[[ ! -e "$TEMP/invalid-base" ]]
+if "$ROOT/wt" create --detach too-many HEAD extra >/dev/null 2>&1; then exit 1; fi
+rm "$detached_path/.env"
+"$ROOT/wt" rm inspect
+"$ROOT/wt" rm inspect-tag
+"$ROOT/wt" rm "$sha_path"
+"$ROOT/wt" rm "$same_path"
+[[ ! -e "$detached_path" && ! -e "$tag_path" && ! -e "$sha_path" && ! -e "$same_path" ]]
+[[ "$(git for-each-ref --format='%(refname) %(objectname)' refs/heads)" == "$before_refs" ]]
 echo 'tests passed'
