@@ -13,6 +13,7 @@ echo initial > tracked; git add tracked; git commit -qm initial
 fail_guard() { if "$@" >"$T/output" 2>"$T/error"; then echo "expected rejection: $*" >&2; exit 1; fi; }
 git config --global wt.root "$HOME/.config/worktrees"
 fail_guard "$WT" create unsafe
+fail_guard "$WT" create --detach unsafe
 git config --global wt.strategy custom
 git config --global wt.pattern "$HOME/.ssh/{.branch}"
 fail_guard "$WT" create unsafe
@@ -37,6 +38,11 @@ fail_guard "$WT" create rollback
 [[ ! -e "$T/safe/repo/rollback" ]]
 ! git show-ref --verify -q refs/heads/rollback
 git branch existing HEAD
+before_refs=$(git for-each-ref --format='%(refname) %(objectname)' refs/heads)
+fail_guard "$WT" create --detach existing
+[[ ! -e "$T/safe/repo/existing" ]]
+[[ "$(git for-each-ref --format='%(refname) %(objectname)' refs/heads)" == "$before_refs" ]]
+[[ "$(git worktree list --porcelain)" != *"$T/safe/repo/existing"* ]]
 fail_guard "$WT" co existing
 git show-ref --verify -q refs/heads/existing
 rm "$T/bin/cp"

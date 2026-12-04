@@ -39,7 +39,18 @@ _wt_complete() {
     opts='config clone create co cd sw switch ls status rm remove pr mr copy migrate cleanup prune rename info version help'
   else
     case "$cmd" in
-      co|checkout|create) opts="$(git for-each-ref --format='%(refname:short)' refs/heads refs/remotes 2>/dev/null)" ;;
+      co|checkout) opts="$(git for-each-ref --format='%(refname:short)' refs/heads refs/remotes 2>/dev/null)" ;;
+      create)
+        if (( COMP_CWORD == 2 )); then
+          opts="--detach $(git for-each-ref --format='%(refname:short)' refs/heads refs/remotes 2>/dev/null)"
+        elif [[ "${COMP_WORDS[2]-}" == --detach ]]; then
+          if (( COMP_CWORD == 4 )); then
+            opts="HEAD $(git for-each-ref --format='%(refname:short)' refs/heads refs/remotes refs/tags 2>/dev/null)"
+          else opts=''; fi
+        else
+          opts="$(git for-each-ref --format='%(refname:short)' refs/heads refs/remotes 2>/dev/null)"
+        fi ;;
+
       rm|remove|cd|sw|switch|copy|rename)
         COMPREPLY=()
         (( COMP_CWORD == 2 )) || return 0
