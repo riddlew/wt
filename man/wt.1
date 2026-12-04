@@ -21,6 +21,40 @@ working directory. In commands with interactive selection, an omitted branch
 or worktree name opens
 .B fzf
 when available, or a numbered terminal menu.
+.SH PERMANENT WORKTREE NAMES
+A permanent name identifies a worktree independently of its current branch.
+Use
+.BI "\-\-name " name
+after
+.BR clone ,
+.BR create ,
+.BR co ,
+.BR checkout ,
+.BR pr ,
+.BR mr ,
+or
+.BR copy .
+The equivalent
+.BI "\-\-name=" name
+form is accepted. Names use branch-style syntax and duplicate explicit names
+within the repository are rejected. New named worktrees use the name in
+the layout template in place of the branch, applying the configured separator.
+Named clones use the name in the clone template unless an explicit destination
+is given. Existing targets are named in place, without moving them.
+.PP
+Names are stored in the Git administrative directory of each worktree and
+survive branch switches, detached HEAD, and worktree moves. Unnamed worktrees
+display their branch, or their directory basename when detached. Names,
+branches and directory names can be used to select a worktree; ambiguous
+aliases require an absolute path. Removing a worktree removes its stored name.
+.PP
+.nf
+wt create --name workspace1 feat/a2
+wt create --detach --name review
+wt copy --name local-review workspace1
+wt name workspace1 local-review
+wt cd workspace1
+.fi
 .SH COMMANDS
 .TP
 .B wt config
@@ -67,7 +101,7 @@ as
 or
 .BR wt.root .
 .TP
-.BI "wt clone " "repository " [ destination ]
+.BI "wt clone " [ "\-\-name name" ] " repository " [ destination ]
 Clone a repository to an organized directory. A
 .B owner/repo
 shorthand is interpreted as a GitHub repository; full Git URLs are supported.
@@ -79,7 +113,7 @@ An explicit
 .I destination
 must be an absolute path and overrides that layout.
 .TP
-.BI "wt create " "branch " [ base ]
+.BI "wt create " [ "\-\-name name" ] " branch " [ base ]
 Create a new branch and corresponding worktree. Without
 .IR base ,
 the starting ref is chosen from the remote default branch, then
@@ -89,6 +123,8 @@ or
 and finally the current branch.
 .TP
 .BI "wt create \-\-detach " "name " [ base ]
+.br
+.BI "wt create \-\-detach \-\-name " "name " [ base ]
 Create a detached worktree without creating or checking out a branch.
 The name follows the configured layout strategy, separator, and
 .B "{.branch}"
@@ -100,10 +136,10 @@ rather than the repository's default branch. Configured copying and
 linking, the global
 .B \-\-no\-copy
 option, and automatic shell navigation work as with ordinary creation.
-Use the directory name or absolute path to select detached worktrees.
+The name is permanent. Use the name, directory name or absolute path to select detached worktrees.
 Create a branch or tag to retain any detached commits before removal.
 .TP
-.BI "wt co " [ branch ]
+.BI "wt co " [ "\-\-name name" ] " " [ branch ]
 Check out an existing local or
 .B origin
 remote branch in a worktree. If it is already checked out in a worktree,
@@ -115,7 +151,7 @@ is an alias.
 .TP
 .BI "wt cd " [ branch ]
 Find an existing worktree without creating one. Accept an exact checked-out
-branch, the worktree's final directory name, or its absolute path. With
+branch, permanent worktree name, final directory name, or its absolute path. With
 shell integration, change to its directory; otherwise, print its path.
 Ambiguous names are rejected. Omitting the argument opens an interactive
 selector. Tab completion suggests both branch and folder names.
@@ -124,19 +160,23 @@ and
 .B wt switch
 are aliases.
 .TP
+.BI "wt name " "name " [ target ]
+Set or replace a permanent name on an existing worktree without moving it.
+If target is omitted, use the current worktree.
+.TP
 .B wt ls
-List worktrees, their branches (or (detached)), and paths, marking the current worktree.
+List worktree names, branches (or (detached)), and paths, marking the current worktree.
 .B wt list
 is an alias.
 .TP
 .B wt status
-Show clean/dirty status and available upstream ahead/behind counts for
+Show names, branches, clean/dirty status and available upstream ahead/behind counts for
 each worktree.
 .TP
 .BI "wt rename " [ old ] new
 Rename the local branch checked out in an existing, non-primary worktree
-and move that worktree to the path dictated by the active strategy,
-separator, and path template. The optional
+and move an unnamed worktree to the path dictated by the active strategy,
+separator, and path template. Named worktrees retain their name and path. The optional
 .I old
 may be an exact branch name, worktree directory name, or absolute path.
 If omitted, rename the branch currently checked out in the calling worktree.
@@ -165,7 +205,7 @@ for
 .TP
 .BI "wt rm " [ branch | name | path ]
 Remove a non-primary worktree while retaining its Git branch, if any. The argument
-can be an exact branch name, the final worktree directory name, or its
+can be a permanent name, exact branch name, final worktree directory name, or its
 absolute path. For example, both
 .B "wt rm fix/do-thing"
 and
@@ -179,12 +219,12 @@ names and worktree directory names for this command.
 .B wt remove
 is an alias.
 .TP
-.BI "wt pr " [ number | URL ]
+.BI "wt pr " [ "\-\-name name" ] " " [ number | URL ]
 Create or enter a worktree for a GitHub pull request using the
 .B gh
 CLI. With no argument, select an open pull request interactively.
 .TP
-.BI "wt mr " "number | URL"
+.BI "wt mr " [ "\-\-name name" ] " number | URL"
 Create or enter a worktree for a GitLab merge request using
 .B glab
 and
@@ -192,18 +232,19 @@ and
 The merge request identifier is required; interactive MR selection
 is not implemented.
 .TP
-.BI "wt copy " [ branch | name | path ]
+.BI "wt copy " [ "\-\-name name" ] " " [ branch | name | path ]
 Populate the current or specified worktree with selected untracked/ignored
 files and symlinks from the primary worktree. Accept an existing worktree's
-checked-out branch name, final directory name, or absolute path. Names
+permanent name, checked-out branch name, final directory name, or absolute path. Names
 matching multiple worktrees are rejected. An unknown explicit target is
 an error and is never replaced with the current worktree. Bash/Zsh tab
 completion suggests the registered worktree branches and folder names.
 Existing destination files are not overwritten, and tracked files are not copied.
 .TP
 .BI "wt migrate " [ \-\-dry\-run ]
-Move non-primary, branch-based worktrees to the directories dictated by the active
-strategy and pattern. Detached worktrees are skipped. With
+Move non-primary worktrees to the directories dictated by the active
+strategy and pattern, using permanent names when present.
+Unnamed detached worktrees are skipped. With
 .BR \-\-dry\-run ,
 print the planned moves without modifying the filesystem.
 .TP

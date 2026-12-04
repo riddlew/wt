@@ -85,6 +85,19 @@ COMP_CWORD=2
 _wt_complete
 [[ "${COMPREPLY[*]}" == detached-test ]]
 
+# Complete permanent names independently of branch and directory.
+"$ROOT/wt" name permanent-review fix-special-folder
+COMP_WORDS=(wt cd permanent)
+COMP_CWORD=2
+_wt_complete
+[[ "${COMPREPLY[*]}" == permanent-review ]]
+COMP_WORDS=(wt create --n)
+_wt_complete
+[[ "${COMPREPLY[*]}" == --name ]]
+COMP_WORDS=(wt create --name fix)
+COMP_CWORD=3
+_wt_complete
+[[ ${#COMPREPLY[@]} -eq 0 ]]
 # The second rename argument is a new branch name, not an existing-worktree lookup.
 COMP_WORDS=(wt rename fix/do-thing new)
 COMP_CWORD=3

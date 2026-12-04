@@ -266,9 +266,41 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 # Parse Git's porcelain format rather than its human-readable columns.
-WT_PATHS=(); WT_BRANCHES=()
+# Names belong to Git's per-worktree administrative directory, not a branch
+# or a tracked file. Do not enable extensions.worktreeConfig for the repo.
+stored_name() {
+  local path=$1 dir top
+  [[ -d "$path" ]] || return 0
+  top=$(git -C "$path" rev-parse --show-toplevel 2>/dev/null) || return 0
+  [[ "$top" == "$path" ]] || return 0
+  dir=$(git -C "$path" rev-parse --absolute-git-dir 2>/dev/null) || return 0
+  git config --file "$dir/wt-name" --get wt.name 2>/dev/null || :
+}
+validate_name() {
+  [[ -n "$1" && "$1" != -* ]] && git check-ref-format "refs/heads/$1" >/dev/null || fail "invalid worktree name: $1"
+}
+check_name_available() {
+  local name=$1 except=${2-} i
+  validate_name "$name"
+  load_worktrees
+  for ((i=0;i<${#WT_PATHS[@]};i++)); do
+    [[ "${WT_PATHS[$i]}" == "$except" ]] && continue
+    [[ "${WT_EXPLICIT_NAMES[$i]}" != "$name" ]] || fail "worktree name already in use: $name"
+  done
+}
+write_name() {
+  local path=$1 name=$2 dir
+  dir=$(git -C "$path" rev-parse --absolute-git-dir) || fail "cannot locate Git metadata for $path"
+  git config --file "$dir/wt-name" --replace-all wt.name "$name"
+}
+set_name() {
+  local path=$1 name=$2
+  check_name_available "$name" "$path"
+  write_name "$path" "$name"
+}
+WT_PATHS=(); WT_BRANCHES=(); WT_NAMES=(); WT_EXPLICIT_NAMES=()
 load_worktrees() {
-  WT_PATHS=(); WT_BRANCHES=()
+  WT_PATHS=(); WT_BRANCHES=(); WT_NAMES=(); WT_EXPLICIT_NAMES=()
   local line path='' branch=''
   while IFS= read -r line || [[ -n "$line" ]]; do
     case "$line" in
@@ -279,6 +311,16 @@ load_worktrees() {
     esac
   done < <(git worktree list --porcelain)
   if [[ -n "$path" ]]; then WT_PATHS+=("$path"); WT_BRANCHES+=("$branch"); fi
+  local i name
+  for ((i=0;i<${#WT_PATHS[@]};i++)); do
+    name=$(stored_name "${WT_PATHS[$i]}")
+    WT_EXPLICIT_NAMES+=("$name")
+    if [[ -z "$name" ]]; then
+      name=${WT_BRANCHES[$i]}
+      if [[ "$name" == '(detached)' ]]; then name=${WT_PATHS[$i]##*/}; fi
+    fi
+    WT_NAMES+=("$name")
+  done
 }
 find_worktree() {
   local query=$1 i
@@ -298,9 +340,9 @@ resolve_worktree() {
   load_worktrees
   for ((i=0;i<${#WT_PATHS[@]};i++)); do
     path=${WT_PATHS[$i]}; branch=${WT_BRANCHES[$i]}; name=${path##*/}
-    if [[ "$query" == "$branch" || "$query" == "$path" || "$query" == "$name" ]]; then
+    if [[ "$query" == "$branch" || "$query" == "$path" || "$query" == "$name" || "$query" == "${WT_NAMES[$i]}" ]]; then
       found=$path
-      matches+=("$branch ($path)")
+      matches+=("${WT_NAMES[$i]} [$branch] ($path)")
     fi
   done
   if ((${#matches[@]}==0)); then
@@ -345,12 +387,12 @@ select_branch() {
 }
 select_worktree() {
   load_worktrees
-  local opts=() i
+  local opts=() i selected
   for ((i=0;i<${#WT_PATHS[@]};i++)); do
-    if [[ "${WT_BRANCHES[$i]}" == '(detached)' ]]; then opts+=("${WT_PATHS[$i]}")
-    else opts+=("${WT_BRANCHES[$i]}"); fi
+    opts+=("${WT_NAMES[$i]} [${WT_BRANCHES[$i]}]"$'\t'"${WT_PATHS[$i]}")
   done
-  choose worktree "${opts[@]}"
+  selected=$(choose worktree "${opts[@]}") || return $?
+  printf '%s\n' "${selected#*$'\t'}"
 }
 print_location() {
   local path=$1
@@ -427,16 +469,22 @@ copy_files() {
   warn "populated $copied file(s) in $target"
 }
 create_worktree() {
-  local branch=$1 base=${2-} detached=${3:-0} path exists
+  local branch=$1 base=${2-} detached=${3:-0} path exists name=$WORKTREE_NAME
   [[ -n "$branch" ]] || fail 'worktree name required'
   if [[ "$detached" == 1 ]]; then
     # Validate the layout name without interpreting it as a branch to check out.
     [[ "$branch" != -* ]] && git check-ref-format "refs/heads/$branch" >/dev/null || fail "invalid worktree name: $branch"
   else
-    if exists=$(find_worktree "$branch"); then print_location "$exists"; return 0; fi
+    if exists=$(find_worktree "$branch"); then
+      [[ -z "$name" ]] || set_name "$exists" "$name"
+      print_location "$exists"; return 0
+    fi
     git check-ref-format --branch "$branch" >/dev/null || fail "invalid branch: $branch"
   fi
-  path=$(validate_destination "$(worktree_path "$branch")" worktree)
+  # Detached positional names are also permanent names.
+  if [[ "$detached" == 1 && -z "$name" ]]; then name=$branch; fi
+  [[ -z "$name" ]] || check_name_available "$name"
+  path=$(validate_destination "$(worktree_path "${name:-$branch}")" worktree)
   TX_PATH=$path; TX_BRANCH=$branch; TX_NEW_BRANCH=0; TX_INITIAL_HEAD=''; TX_ADDED=0; TX_DETACHED=$detached
   if [[ "$detached" == 1 ]]; then
     TX_INITIAL_HEAD=$(git rev-parse --verify --end-of-options "${base:-HEAD}^{commit}") || fail "invalid base: ${base:-HEAD}"
@@ -467,14 +515,20 @@ create_worktree() {
   fi
   TX_ADDED=1
   [[ "$NO_COPY" == 1 ]] || copy_files "$path"
+  [[ -z "$name" ]] || write_name "$path" "$name"
   TX_ACTIVE=0
   print_location "$path"
 }
 cmd_create() {
   if [[ "${1-}" == --detach ]]; then
     shift
-    [[ $# -ge 1 && $# -le 2 && -n "$1" ]] || fail 'usage: wt create --detach NAME [BASE]'
-    create_worktree "$1" "${2:-HEAD}" 1
+    if [[ -n "$WORKTREE_NAME" ]]; then
+      [[ $# -le 1 ]] || fail 'usage: wt create --detach --name NAME [BASE]'
+      create_worktree "$WORKTREE_NAME" "${1:-HEAD}" 1
+    else
+      [[ $# -ge 1 && $# -le 2 && -n "$1" ]] || fail 'usage: wt create --detach NAME [BASE]'
+      create_worktree "$1" "${2:-HEAD}" 1
+    fi
     return
   fi
   local branch=${1-} base=${2-}
@@ -503,14 +557,14 @@ cmd_list() {
   current=$(git rev-parse --show-toplevel 2>/dev/null || :)
   for ((i=0;i<${#WT_PATHS[@]};i++)); do
     if [[ "$current" == "${WT_PATHS[$i]}" ]]; then printf '* '; else printf '  '; fi
-    printf '%-28s %s\n' "${WT_BRANCHES[$i]}" "${WT_PATHS[$i]}"
+    printf '%-24s %-24s %s\n' "${WT_NAMES[$i]}" "${WT_BRANCHES[$i]}" "${WT_PATHS[$i]}"
   done
 }
 cmd_rm() {
   local branch=${1-} path primary attached
   if [[ -z "$branch" ]]; then
     branch=$(select_worktree)
-    path=$(find_worktree "$branch") || fail "no worktree for $branch"
+    path=$(resolve_worktree "$branch") || return $?
   else
     path=$(resolve_worktree "$branch") || return $?
   fi
@@ -526,7 +580,7 @@ cmd_rename() {
   case $# in
     1)
       new=$1
-      old=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) || fail 'specify OLD when not on a branch'
+      old=$(git rev-parse --show-toplevel) || fail 'specify OLD when not in a worktree'
       ;;
     2) old=$1; new=$2 ;;
     *) fail 'usage: wt rename [OLD] NEW' ;;
@@ -541,7 +595,8 @@ cmd_rename() {
   git check-ref-format --branch "$new" >/dev/null || fail "invalid branch: $new"
   git show-ref --verify --quiet "refs/heads/$new" && fail "branch already exists: $new"
   current_head=$(git rev-parse --verify "refs/heads/$branch^{commit}") || fail "cannot read branch: $branch"
-  target=$(worktree_path "$new")
+  if [[ -n "$(stored_name "$path")" ]]; then target=$path
+  else target=$(worktree_path "$new"); fi
   if [[ "$(canonical_path "$target")" == "$(canonical_path "$path")" ]]; then
     target=$path  # Different branch spellings may map to the same directory.
   else
@@ -564,7 +619,7 @@ cmd_status() {
   local i branch path dirty sync current left right counts
   load_worktrees
   current=$(git rev-parse --show-toplevel 2>/dev/null || :)
-  printf '%-2s %-24s %-10s %-13s %s\n' '' BRANCH STATUS UPSTREAM PATH
+  printf '%-2s %-24s %-24s %-10s %-13s %s\n' '' NAME BRANCH STATUS UPSTREAM PATH
   for ((i=0;i<${#WT_PATHS[@]};i++)); do
     branch=${WT_BRANCHES[$i]}; path=${WT_PATHS[$i]}
     if [[ ! -d "$path" ]]; then dirty=missing; sync='-'
@@ -577,7 +632,7 @@ cmd_status() {
       fi
     fi
     if [[ "$path" == "$current" ]]; then printf '* '; else printf '  '; fi
-    printf '%-24s %-10s %-13s %s\n' "$branch" "$dirty" "$sync" "$path"
+    printf '%-24s %-24s %-10s %-13s %s\n' "${WT_NAMES[$i]}" "$branch" "$dirty" "$sync" "$path"
   done
 }
 cmd_pr() {
@@ -632,7 +687,12 @@ cmd_clone() {
     pattern=$(config repoPattern '{.repoRoot}/{.repo.Host}/{.repo.Owner}/{.repo.Name}/{.branch}')
     pattern=${pattern//\{.repoRoot\}/$root}; pattern=${pattern//\{.repo.Host\}/$host}
     pattern=${pattern//\{.repo.Owner\}/$owner}; pattern=${pattern//\{.repo.Name\}/$name}
-    pattern=${pattern//\{.branch\}/$branch}
+    local layout=${WORKTREE_NAME:-$branch} sep
+    if [[ -n "$WORKTREE_NAME" ]]; then
+      sep=$(config separator /)
+      layout=${layout//\//$sep}
+    fi
+    pattern=${pattern//\{.branch\}/$layout}
     dest=$(expand_home "$pattern")
     [[ "$(canonical_path "$dest")" == "$(canonical_path "$root")/"* ]] || fail 'generated clone path must remain inside wt.repoRoot; pass an explicit destination to override'
   else dest=$(expand_home "$dest"); fi
@@ -640,6 +700,9 @@ cmd_clone() {
   mkdir -p "$(dirname "$dest")"
   [[ "$(validate_destination "$dest" clone)" == "$dest" ]] || fail 'clone destination changed before checkout'
   git clone -- "$url" "$dest" >&2
+  if [[ -n "$WORKTREE_NAME" ]]; then
+    write_name "$dest" "$WORKTREE_NAME" || fail "clone succeeded but naming failed: $dest"
+  fi
   print_location "$dest"
 }
 cmd_cleanup() {
@@ -670,8 +733,8 @@ cmd_migrate() {
   # Validate the complete plan before moving anything.
   for ((i=1;i<${#WT_PATHS[@]};i++)); do
     branch=${WT_BRANCHES[$i]}; path=${WT_PATHS[$i]}
-    [[ "$branch" != '(detached)' ]] || continue
-    target=$(worktree_path "$branch")
+    [[ "$branch" != '(detached)' || -n "${WT_EXPLICIT_NAMES[$i]}" ]] || continue
+    target=$(worktree_path "${WT_EXPLICIT_NAMES[$i]:-$branch}")
     [[ "$(canonical_path "$target")" != "$(canonical_path "$path")" ]] || continue
     target=$(validate_destination "$target" worktree)
     for ((j=0;j<${#tos[@]};j++)); do
@@ -702,24 +765,34 @@ wt - Git worktree helper (Bash, with Bash/Zsh shell integration)
   wt config [--global|--local]   Interactive configuration wizard
   wt config show|set|unset|    Inspect or modify Git configuration
             get KEY [VALUE]
-  wt clone REPO [DEST]          Clone into configured directory
-  wt create BRANCH [BASE]      Create a branch and worktree
+  wt clone [--name NAME] REPO [DEST]  Clone into configured directory
+  wt create [--name NAME] BRANCH [BASE]  Create a branch and worktree
   wt create --detach NAME [BASE]
+  wt create --detach --name NAME [BASE]
                                Create a detached worktree (BASE defaults to HEAD)
-  wt co [BRANCH]               Check out existing branch into a worktree
+  wt co [--name NAME] [BRANCH] Check out existing branch into a worktree
+  wt name NAME [TARGET]        Set a permanent name without moving a worktree
   wt cd [BRANCH|NAME|PATH]     Find existing worktree (shell wrapper also cd's)
-  wt ls                         List worktrees
-  wt status                     Show status and ahead/behind counts
+  wt ls                         List name, branch and path
+  wt status                     Show name, branch, status and ahead/behind counts
   wt rm [BRANCH|NAME|PATH]      Remove clean worktree, preserve branch
-  wt rename [OLD] NEW           Rename a branch and move its linked worktree
-  wt pr [NUMBER|URL]           Worktree for a GitHub PR (requires gh)
-  wt mr NUMBER|URL             Worktree for a GitLab MR (requires glab, jq)
-  wt copy [BRANCH|NAME|PATH]   Copy configured ignored/untracked files
+  wt rename [OLD] NEW           Rename branch (named worktrees keep their path)
+  wt pr [--name NAME] [NUMBER|URL]  Worktree for a GitHub PR (requires gh)
+  wt mr [--name NAME] NUMBER|URL    Worktree for a GitLab MR (requires glab, jq)
+  wt copy [--name NAME] [BRANCH|NAME|PATH]  Copy configured files
   wt migrate [--dry-run]       Move linked worktrees to configured layout
   wt cleanup --stale [--stale-days=N]
                                Report potentially unused linked worktrees
   wt prune [GIT-PRUNE-OPTIONS]  Prune Git records for missing worktree paths
   wt info                      Show path strategy and configuration
+
+Names:
+  --name NAME is accepted after clone, create, co/checkout, pr, mr and copy.
+  New worktrees use NAME for their layout; existing worktrees are named
+  in place. Names are permanent across branch changes; unnamed worktrees
+  display their branch (directory name when detached). cd, rm, copy and
+  rename accept a name, branch, directory name or absolute path.
+  Duplicate explicit names are rejected; ambiguous aliases require a path.
 
 Maintenance:
   wt cleanup --stale
@@ -727,7 +800,7 @@ Maintenance:
     or their configured upstream branch is gone. It does NOT measure your
     last editing time, and does NOT remove worktrees, branches, or Git records.
     --stale-days=N changes the age threshold (e.g. --stale-days=7).
-    Detached worktrees are skipped by cleanup and migrate.
+    Cleanup skips detached worktrees; migrate skips only unnamed detached worktrees.
     Review the results, then use 'wt rm BRANCH|NAME|PATH' to remove one.
 
   wt prune
@@ -855,6 +928,24 @@ while (($#)); do
   esac
 done
 cmd=${1:-help}; (($#==0)) || shift
+WORKTREE_NAME=''
+# Parse command-specific naming options without changing other commands.
+case "$cmd" in
+  clone|create|co|checkout|pr|mr|copy)
+    args=()
+    while (($#)); do
+      case "$1" in
+        --name)
+          [[ $# -ge 2 && -z "$WORKTREE_NAME" ]] || fail 'provide --name NAME once'
+          validate_name "$2"; WORKTREE_NAME=$2; shift 2 ;;
+        --name=*)
+          [[ -z "$WORKTREE_NAME" ]] || fail 'provide --name NAME once'
+          validate_name "${1#--name=}"; WORKTREE_NAME=${1#--name=}; shift ;;
+        *) args+=("$1"); shift ;;
+      esac
+    done
+    set -- "${args[@]}" ;;
+esac
 case "$cmd" in
   help) usage;;
   config) cmd_config "$@";;
@@ -866,6 +957,11 @@ case "$cmd" in
   status) cmd_status;;
   rm|remove) cmd_rm "$@";;
   rename) cmd_rename "$@";;
+  name)
+    [[ $# -ge 1 && $# -le 2 ]] || fail 'usage: wt name NAME [TARGET]'
+    if [[ $# == 2 ]]; then target=$(resolve_worktree "$2") || exit $?
+    else target=$(git rev-parse --show-toplevel) || fail 'run this command inside a worktree'; fi
+    set_name "$target" "$1";;
   pr) cmd_pr "$@";;
   mr) cmd_mr "$@";;
   clone) cmd_clone "$@";;
@@ -876,7 +972,9 @@ case "$cmd" in
     else
       target=$(git rev-parse --show-toplevel) || fail 'run this command inside a worktree'
     fi
-    copy_files "$target";;
+    [[ -z "$WORKTREE_NAME" ]] || check_name_available "$WORKTREE_NAME" "$target"
+    copy_files "$target"
+    [[ -z "$WORKTREE_NAME" ]] || write_name "$target" "$WORKTREE_NAME";;
   cleanup) cmd_cleanup "$@";;
   migrate) cmd_migrate "$@";;
   prune) git worktree prune "$@";;
