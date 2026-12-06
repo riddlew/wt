@@ -111,7 +111,7 @@ wt name NAME [TARGET]     Set a permanent name without moving a worktree
 wt cd [BRANCH|NAME|PATH]  Switch to an existing worktree (never creates)
 wt sw                     Alias for wt cd
 wt ls                     List names with branch and path on the next line
-wt status                 Name, branch, dirty state and upstream ahead/behind
+wt status                 Multiline name (state), branch, upstream and path
 wt rm [BRANCH|NAME|PATH]  Remove worktree (Git refuses dirty worktrees)
 wt rename [OLD] NEW        Rename a checked-out branch and its worktree directory
 wt pr [--name NAME] [NUMBER|URL] GitHub pull request (requires gh)
@@ -156,7 +156,28 @@ The list command displays each worktree name on its own line, followed by an ind
       feat/a2: /home/user/worktrees/workspace1
 ```
 
-The status command continues to show name, branch and path in separate columns. Unnamed attached worktrees use their current branch as their displayed name; unnamed detached worktrees use their directory basename. Names persist across Git branch changes, detaching HEAD and worktree moves; they are stored in the worktree's Git administrative directory, not tracked files or shared Git configuration. Names use branch-style syntax and duplicate explicit names in one repository are rejected. If a name conflicts with another branch or directory alias, use the full path.
+The status command uses a similar multiline format, adding the clean, dirty or missing state and upstream ahead/behind counts. If no upstream comparison is available, it displays `(none)`:
+
+```text
+* main (clean)
+      branch: main
+      upstream: behind: 0, ahead: 0
+      path: /home/user/repos
+  review (clean)
+      branch: (detached)
+      upstream: (none)
+      path: /home/user/worktrees/review
+  feat/a1 (dirty)
+      branch: feat/a1
+      upstream: (none)
+      path: /home/user/worktrees/feat-a1
+  workspace1 (clean)
+      branch: feat/a2
+      upstream: (none)
+      path: /home/user/worktrees/workspace1
+```
+
+Unnamed attached worktrees use their current branch as their displayed name; unnamed detached worktrees use their directory basename. Names persist across Git branch changes, detaching HEAD and worktree moves; they are stored in the worktree's Git administrative directory, not tracked files or shared Git configuration. Names use branch-style syntax and duplicate explicit names in one repository are rejected. If a name conflicts with another branch or directory alias, use the full path.
 
 New named worktrees substitute the name for `{.branch}` in the configured layout (and use the configured separator). Named clones use it in the clone template; an explicit destination overrides the template. Naming an existing target via `co`, `pr`, `mr`, `copy` or `wt name` changes its name without moving it. `wt name NAME` acts on the current worktree. `wt rename` changes the checked-out branch but keeps a named worktree's path; `wt migrate` uses its permanent name, including named detached worktrees. Removing the worktree removes its stored name.
 

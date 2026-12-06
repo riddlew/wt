@@ -180,8 +180,22 @@ An asterisk marks the current worktree. For example:
 is an alias.
 .TP
 .B wt status
-Show names, branches, clean/dirty status and available upstream ahead/behind counts for
-each worktree.
+Display each worktree name followed by its state in parentheses (clean,
+dirty, or missing). The next three indented lines show the branch, upstream
+behind/ahead counts, and absolute path. If an upstream comparison is
+unavailable, display (none). An asterisk marks the current worktree.
+For example:
+.PP
+.nf
+* main (clean)
+      branch: main
+      upstream: behind: 0, ahead: 0
+      path: /home/user/repos
+  review (clean)
+      branch: (detached)
+      upstream: (none)
+      path: /home/user/worktrees/review
+.fi
 .TP
 .BI "wt rename " [ old ] new
 Rename the local branch checked out in an existing, non-primary worktree
