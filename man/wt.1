@@ -165,7 +165,17 @@ Set or replace a permanent name on an existing worktree without moving it.
 If target is omitted, use the current worktree.
 .TP
 .B wt ls
-List worktree names, branches (or (detached)), and paths, marking the current worktree.
+List each worktree name on its own line, followed by an indented line
+containing the branch (or (detached)), a colon, and the absolute path.
+An asterisk marks the current worktree. For example:
+.PP
+.nf
+* main
+      main: /home/user/repos
+  review
+      (detached): /home/user/worktrees/review
+.fi
+.PP
 .B wt list
 is an alias.
 .TP

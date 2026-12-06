@@ -26,7 +26,9 @@ path=$(cat "$TEMP/path")
 [[ "$("$ROOT/wt" cd feature-one)" == "$path" ]]
 [[ "$("$ROOT/wt" co feature-one)" == "$path" ]]
 "$ROOT/wt" status | grep -q feature-one
-"$ROOT/wt" ls | grep -q feature-one
+listing=$("$ROOT/wt" ls)
+expected=$(printf '* main\n      main: %s\n  feature-one\n      feature-one: %s\n' "$TEMP/repo" "$path")
+[[ "$listing" == "$expected" ]]
 "$ROOT/wt" rm feature-one
 [[ ! -e "$path" ]]
 # User-configured strategies, branch separators, and paths with spaces.
@@ -159,10 +161,14 @@ git -C "$named" switch -q -c named-second
 [[ "$("$ROOT/wt" cd workspace1)" == "$named" ]]
 [[ "$("$ROOT/wt" cd named-second)" == "$named" ]]
 listing=$("$ROOT/wt" ls)
-[[ "$listing" == *workspace1*named-second*"$named"* ]]
+[[ "$listing" == *$'  workspace1\n      named-second: '"$named"$'\n'* || "$listing" == *$'  workspace1\n      named-second: '"$named" ]]
+# The current marker is on the name line, even when invoked from the named worktree.
+current_listing=$(cd "$named"; "$ROOT/wt" ls)
+[[ "$current_listing" == *$'* workspace1\n      named-second: '"$named"$'\n'* || "$current_listing" == *$'* workspace1\n      named-second: '"$named" ]]
+[[ "$("$ROOT/wt" list)" == "$listing" ]]
 git -C "$named" switch -q --detach
 listing=$("$ROOT/wt" ls)
-[[ "$listing" == *workspace1*'(detached)'*"$named"* ]]
+[[ "$listing" == *$'  workspace1\n      (detached): '"$named"$'\n'* || "$listing" == *$'  workspace1\n      (detached): '"$named" ]]
 git -C "$named" switch -q named-second
 [[ "$("$ROOT/wt" rename workspace1 named-third)" == "$named" ]]
 [[ "$("$ROOT/wt" cd workspace1)" == "$named" ]]

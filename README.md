@@ -110,7 +110,7 @@ wt co [--name NAME] [BRANCH] Check out an existing branch into a worktree
 wt name NAME [TARGET]     Set a permanent name without moving a worktree
 wt cd [BRANCH|NAME|PATH]  Switch to an existing worktree (never creates)
 wt sw                     Alias for wt cd
-wt ls                     List name, branch and path
+wt ls                     List names with branch and path on the next line
 wt status                 Name, branch, dirty state and upstream ahead/behind
 wt rm [BRANCH|NAME|PATH]  Remove worktree (Git refuses dirty worktrees)
 wt rename [OLD] NEW        Rename a checked-out branch and its worktree directory
@@ -143,7 +143,20 @@ git switch another-branch
 wt ls
 ```
 
-The list and status commands show name, branch and path separately. Unnamed attached worktrees use their current branch as their displayed name; unnamed detached worktrees use their directory basename. Names persist across Git branch changes, detaching HEAD and worktree moves; they are stored in the worktree's Git administrative directory, not tracked files or shared Git configuration. Names use branch-style syntax and duplicate explicit names in one repository are rejected. If a name conflicts with another branch or directory alias, use the full path.
+The list command displays each worktree name on its own line, followed by an indented branch and path. An asterisk marks the current worktree:
+
+```text
+* main
+      main: /home/user/repos
+  review
+      (detached): /home/user/worktrees/review
+  feat/a1
+      feat/a1: /home/user/worktrees/feat-a1
+  workspace1
+      feat/a2: /home/user/worktrees/workspace1
+```
+
+The status command continues to show name, branch and path in separate columns. Unnamed attached worktrees use their current branch as their displayed name; unnamed detached worktrees use their directory basename. Names persist across Git branch changes, detaching HEAD and worktree moves; they are stored in the worktree's Git administrative directory, not tracked files or shared Git configuration. Names use branch-style syntax and duplicate explicit names in one repository are rejected. If a name conflicts with another branch or directory alias, use the full path.
 
 New named worktrees substitute the name for `{.branch}` in the configured layout (and use the configured separator). Named clones use it in the clone template; an explicit destination overrides the template. Naming an existing target via `co`, `pr`, `mr`, `copy` or `wt name` changes its name without moving it. `wt name NAME` acts on the current worktree. `wt rename` changes the checked-out branch but keeps a named worktree's path; `wt migrate` uses its permanent name, including named detached worktrees. Removing the worktree removes its stored name.
 
@@ -160,7 +173,7 @@ wt rm scratch
 
 The name is permanent and is also a layout name, not a Git branch. It follows the configured strategy, separator, and `{.branch}` template variable, using branch-style names. The destination must not already exist. With shell integration, creation automatically changes to the new directory. Configured file copying/linking and the global `--no-copy` option work as usual.
 
-Omitting BASE uses the current checkout's HEAD (unlike ordinary `wt create`, which defaults to the repository's default branch). Detached worktrees appear as `(detached)` in the branch column of `wt ls` and `wt status`; select them by name, directory name or absolute path. They can be copied to and removed normally; `wt rename` rejects them, `wt cleanup --stale` skips them, and `wt migrate` uses their permanent name when present. To retain commits made while detached, create a branch or tag before removing the worktree.
+Omitting BASE uses the current checkout's HEAD (unlike ordinary `wt create`, which defaults to the repository's default branch). Detached worktrees appear as `(detached)` as the branch in `wt ls` and `wt status`; select them by name, directory name or absolute path. They can be copied to and removed normally; `wt rename` rejects them, `wt cleanup --stale` skips them, and `wt migrate` uses their permanent name when present. To retain commits made while detached, create a branch or tag before removing the worktree.
 
 ### Renaming an existing worktree
 
