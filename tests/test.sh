@@ -25,8 +25,24 @@ path=$(cat "$TEMP/path")
 [[ "$(git -C "$path" branch --show-current)" == feature-one ]]
 [[ "$("$ROOT/wt" cd feature-one)" == "$path" ]]
 [[ "$("$ROOT/wt" co feature-one)" == "$path" ]]
-"$ROOT/wt" status | grep -q feature-one
-"$ROOT/wt" ls | grep -q feature-one
+status=$("$ROOT/wt" status)
+expected=$(printf '* main (clean)\n      branch: main\n      upstream: (none)\n      path: %s\n  feature-one (clean)\n      branch: feature-one\n      upstream: (none)\n      path: %s\n' "$TEMP/repo" "$path")
+[[ "$status" == "$expected" ]]
+listing=$("$ROOT/wt" ls)
+expected=$(printf '* main\n      main: %s\n  feature-one\n      feature-one: %s\n' "$TEMP/repo" "$path")
+[[ "$listing" == "$expected" ]]
+# Verify upstream counts, dirty state and the current marker on the name line.
+git branch --set-upstream-to=main feature-one >/dev/null
+status=$(cd "$path"; "$ROOT/wt" status)
+expected=$(printf '  main (clean)\n      branch: main\n      upstream: (none)\n      path: %s\n* feature-one (clean)\n      branch: feature-one\n      upstream: behind: 0, ahead: 0\n      path: %s\n' "$TEMP/repo" "$path")
+[[ "$status" == "$expected" ]]
+git -C "$path" commit --allow-empty -qm feature-ahead
+git commit --allow-empty -qm main-ahead
+printf 'dirty\n' > "$path/status-untracked"
+status=$(cd "$path"; "$ROOT/wt" status)
+expected=$(printf '  main (clean)\n      branch: main\n      upstream: (none)\n      path: %s\n* feature-one (dirty)\n      branch: feature-one\n      upstream: behind: 1, ahead: 1\n      path: %s\n' "$TEMP/repo" "$path")
+[[ "$status" == "$expected" ]]
+rm "$path/status-untracked"
 "$ROOT/wt" rm feature-one
 [[ ! -e "$path" ]]
 # User-configured strategies, branch separators, and paths with spaces.
@@ -136,7 +152,7 @@ same_path=$("$ROOT/wt" --no-copy create --detach main main)
 listing=$("$ROOT/wt" ls)
 [[ "$listing" == *'(detached)'*"$detached_path"* ]]
 listing=$("$ROOT/wt" status)
-[[ "$listing" == *'(detached)'*"$detached_path"* ]]
+[[ "$listing" == *$'  inspect (clean)\n      branch: (detached)\n      upstream: (none)\n      path: '"$detached_path"$'\n'* || "$listing" == *$'  inspect (clean)\n      branch: (detached)\n      upstream: (none)\n      path: '"$detached_path" ]]
 for invalid in '' --bad ../escape; do
   if "$ROOT/wt" create --detach "$invalid" >/dev/null 2>&1; then exit 1; fi
 done
@@ -159,10 +175,16 @@ git -C "$named" switch -q -c named-second
 [[ "$("$ROOT/wt" cd workspace1)" == "$named" ]]
 [[ "$("$ROOT/wt" cd named-second)" == "$named" ]]
 listing=$("$ROOT/wt" ls)
-[[ "$listing" == *workspace1*named-second*"$named"* ]]
+[[ "$listing" == *$'  workspace1\n      named-second: '"$named"$'\n'* || "$listing" == *$'  workspace1\n      named-second: '"$named" ]]
+# The current marker is on the name line, even when invoked from the named worktree.
+current_listing=$(cd "$named"; "$ROOT/wt" ls)
+[[ "$current_listing" == *$'* workspace1\n      named-second: '"$named"$'\n'* || "$current_listing" == *$'* workspace1\n      named-second: '"$named" ]]
+[[ "$("$ROOT/wt" list)" == "$listing" ]]
+named_status=$(cd "$named"; "$ROOT/wt" status)
+[[ "$named_status" == *$'* workspace1 (clean)\n      branch: named-second\n      upstream: (none)\n      path: '"$named"$'\n'* || "$named_status" == *$'* workspace1 (clean)\n      branch: named-second\n      upstream: (none)\n      path: '"$named" ]]
 git -C "$named" switch -q --detach
 listing=$("$ROOT/wt" ls)
-[[ "$listing" == *workspace1*'(detached)'*"$named"* ]]
+[[ "$listing" == *$'  workspace1\n      (detached): '"$named"$'\n'* || "$listing" == *$'  workspace1\n      (detached): '"$named" ]]
 git -C "$named" switch -q named-second
 [[ "$("$ROOT/wt" rename workspace1 named-third)" == "$named" ]]
 [[ "$("$ROOT/wt" cd workspace1)" == "$named" ]]

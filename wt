@@ -557,7 +557,7 @@ cmd_list() {
   current=$(git rev-parse --show-toplevel 2>/dev/null || :)
   for ((i=0;i<${#WT_PATHS[@]};i++)); do
     if [[ "$current" == "${WT_PATHS[$i]}" ]]; then printf '* '; else printf '  '; fi
-    printf '%-24s %-24s %s\n' "${WT_NAMES[$i]}" "${WT_BRANCHES[$i]}" "${WT_PATHS[$i]}"
+    printf '%s\n      %s: %s\n' "${WT_NAMES[$i]}" "${WT_BRANCHES[$i]}" "${WT_PATHS[$i]}"
   done
 }
 cmd_rm() {
@@ -619,20 +619,19 @@ cmd_status() {
   local i branch path dirty sync current left right counts
   load_worktrees
   current=$(git rev-parse --show-toplevel 2>/dev/null || :)
-  printf '%-2s %-24s %-24s %-10s %-13s %s\n' '' NAME BRANCH STATUS UPSTREAM PATH
   for ((i=0;i<${#WT_PATHS[@]};i++)); do
     branch=${WT_BRANCHES[$i]}; path=${WT_PATHS[$i]}
-    if [[ ! -d "$path" ]]; then dirty=missing; sync='-'
+    sync='(none)'
+    if [[ ! -d "$path" ]]; then dirty=missing
     else
       if [[ -n "$(git -C "$path" status --porcelain 2>/dev/null || :)" ]]; then dirty=dirty; else dirty=clean; fi
-      sync='-'
       if counts=$(git -C "$path" rev-list --left-right --count '@{upstream}...HEAD' 2>/dev/null); then
         read -r left right <<< "$counts"
-        sync="behind:${left} ahead:${right}"
+        sync="behind: ${left}, ahead: ${right}"
       fi
     fi
     if [[ "$path" == "$current" ]]; then printf '* '; else printf '  '; fi
-    printf '%-24s %-24s %-10s %-13s %s\n' "${WT_NAMES[$i]}" "$branch" "$dirty" "$sync" "$path"
+    printf '%s (%s)\n      branch: %s\n      upstream: %s\n      path: %s\n' "${WT_NAMES[$i]}" "$dirty" "$branch" "$sync" "$path"
   done
 }
 cmd_pr() {
@@ -773,8 +772,8 @@ wt - Git worktree helper (Bash, with Bash/Zsh shell integration)
   wt co [--name NAME] [BRANCH] Check out existing branch into a worktree
   wt name NAME [TARGET]        Set a permanent name without moving a worktree
   wt cd [BRANCH|NAME|PATH]     Find existing worktree (shell wrapper also cd's)
-  wt ls                         List name, branch and path
-  wt status                     Show name, branch, status and ahead/behind counts
+  wt ls                         List names with branch and path on the next line
+  wt status                     Show name (state), branch, upstream and path on separate lines
   wt rm [BRANCH|NAME|PATH]      Remove clean worktree, preserve branch
   wt rename [OLD] NEW           Rename branch (named worktrees keep their path)
   wt pr [--name NAME] [NUMBER|URL]  Worktree for a GitHub PR (requires gh)

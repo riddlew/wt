@@ -165,13 +165,37 @@ Set or replace a permanent name on an existing worktree without moving it.
 If target is omitted, use the current worktree.
 .TP
 .B wt ls
-List worktree names, branches (or (detached)), and paths, marking the current worktree.
+List each worktree name on its own line, followed by an indented line
+containing the branch (or (detached)), a colon, and the absolute path.
+An asterisk marks the current worktree. For example:
+.PP
+.nf
+* main
+      main: /home/user/repos
+  review
+      (detached): /home/user/worktrees/review
+.fi
+.PP
 .B wt list
 is an alias.
 .TP
 .B wt status
-Show names, branches, clean/dirty status and available upstream ahead/behind counts for
-each worktree.
+Display each worktree name followed by its state in parentheses (clean,
+dirty, or missing). The next three indented lines show the branch, upstream
+behind/ahead counts, and absolute path. If an upstream comparison is
+unavailable, display (none). An asterisk marks the current worktree.
+For example:
+.PP
+.nf
+* main (clean)
+      branch: main
+      upstream: behind: 0, ahead: 0
+      path: /home/user/repos
+  review (clean)
+      branch: (detached)
+      upstream: (none)
+      path: /home/user/worktrees/review
+.fi
 .TP
 .BI "wt rename " [ old ] new
 Rename the local branch checked out in an existing, non-primary worktree
